@@ -37,11 +37,11 @@ StreamEvent _event({
   String plugin = 'alerts',
   String card = 'example',
   String text = 'Sample notice',
-}) => StreamEvent(
-  type: 'plugin.card',
-  sessionId: session,
-  data: {'plugin_id': plugin, 'card_id': card, 'text': text},
-);
+}) => WsClient.parseGatewayEvent({
+  'type': 'plugin.card',
+  'session_id': session,
+  'payload': {'plugin_id': plugin, 'card_id': card, 'text': text},
+})!;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -76,6 +76,12 @@ void main() {
 
   test('missing display text never exposes the model reference', () {
     chat.debugApplyHistory([_row(text: null)]);
+    expect(chat.items.whereType<NgNoticeItem>().single.text, 'Plugin card');
+  });
+
+  test('live cards without display text use a neutral placeholder', () async {
+    gateway.debugEmit(_event(text: ' '));
+    await pumpEventQueue();
     expect(chat.items.whereType<NgNoticeItem>().single.text, 'Plugin card');
   });
 
