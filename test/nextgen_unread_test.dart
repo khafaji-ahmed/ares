@@ -58,6 +58,7 @@ class _ControlledSessionsApi extends DashboardApiClient {
   final readWrites = <({String sessionId, bool unread})>[];
   final _pages = <Completer<SessionListPage>>[];
   Completer<void>? pendingReadWrite;
+  int failReads = 0;
 
   @override
   Future<void> setSessionUnread(
@@ -65,6 +66,10 @@ class _ControlledSessionsApi extends DashboardApiClient {
     required bool unread,
   }) async {
     readWrites.add((sessionId: sessionId, unread: unread));
+    if (failReads > 0) {
+      failReads--;
+      throw const DashboardRequestException(503, 'storage_unavailable');
+    }
     await pendingReadWrite?.future;
   }
 
@@ -413,6 +418,56 @@ void main() {
     },
   );
 
+  test('a failed read save is sent again on the next refresh', () async {
+    SharedPreferences.setMockInitialValues({
+      'nextgen.seen_chats.c1': '{"since": 1000}',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final gateway = NextGenGateway(_conn());
+    addTearDown(gateway.dispose);
+    final api = _ControlledSessionsApi(gateway.dashboard);
+    gateway.api = api;
+    final model = _model(gateway, prefs, gateway.connection)
+      ..sessions = [_row('chat', 2000, unreadKnown: true)];
+    addTearDown(model.dispose);
+
+    api.failReads = 1;
+    model.markRead('chat');
+    await pumpEventQueue();
+    expect(api.readWrites, [(sessionId: 'chat', unread: false)]);
+    expect(model.readSyncError, isNotNull);
+
+    final refresh = model.refresh();
+    await pumpEventQueue();
+    api.complete(0, [_row('chat', 2000, unreadKnown: true)]);
+    await refresh;
+    await pumpEventQueue();
+    expect(api.readWrites, [
+      (sessionId: 'chat', unread: false),
+      (sessionId: 'chat', unread: false),
+    ]);
+    expect(model.readSyncError, isNull);
+  });
+
+  test('reading a chat the gateway never tracked still writes', () async {
+    SharedPreferences.setMockInitialValues({
+      'nextgen.seen_chats.c1': '{"since": 1000}',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final gateway = NextGenGateway(_conn());
+    addTearDown(gateway.dispose);
+    final api = _ControlledSessionsApi(gateway.dashboard);
+    gateway.api = api;
+    final model = _model(gateway, prefs, gateway.connection)
+      ..sessions = [_row('chat', 2000, unreadKnown: true)];
+    addTearDown(model.dispose);
+
+    expect(model.sessions.single.lastReadAt, isNull);
+    model.markRead('chat');
+    await pumpEventQueue();
+    expect(api.readWrites, [(sessionId: 'chat', unread: false)]);
+  });
+
   test('load more reconciles an explicit server read', () async {
     final now = DateTime.now().millisecondsSinceEpoch / 1000.0;
     SharedPreferences.setMockInitialValues({
@@ -460,6 +515,31 @@ void main() {
       // Zero is an explicit mark-unread elsewhere: a look here doesn't hide it.
       expect(
         seen.isUnread(_row('a', 4000, lastReadAt: 0, unread: true)),
+        isTrue,
+      );
+    });
+
+    test('an explicit server unread beats a look here', () {
+      // Marked unread on another client after this phone looked at it.
+      final seen = NgSeenChats(since: 0, chats: {'a': 5000});
+      expect(
+        seen.isUnread(
+          _row('a', 4000, lastReadAt: 0, unread: true, unreadKnown: true),
+        ),
+        isTrue,
+      );
+    });
+
+    test('a read save in flight beats a stale server unread', () {
+      final seen = NgSeenChats(since: 0);
+      seen.beginUnreadWrite('a', unread: false);
+      expect(
+        seen.isUnread(_row('a', 4000, unread: true, unreadKnown: true)),
+        isFalse,
+      );
+      seen.finishUnreadWrite('a');
+      expect(
+        seen.isUnread(_row('a', 4000, unread: true, unreadKnown: true)),
         isTrue,
       );
     });

@@ -67,21 +67,23 @@ class NgSeenChats {
   /// Chats the user marked unread here, until they look at them again.
   final Set<String> markedUnread;
 
-  /// Local unread writes not yet accepted by the gateway.
-  final Set<String> pendingUnreadWrites = {};
+  /// Local read-state writes not yet accepted by the gateway, by the state
+  /// they will leave the chat in (true = unread).
+  final Map<String, bool> pendingUnreadWrites = {};
 
   double lastLook(String id) => chats[id] ?? since;
 
-  /// The gateway's watermark wins over a local look when it keeps one; with
-  /// none, activity after the last look here counts as new.
+  /// The gateway's read state wins over a local look: a chat it reports
+  /// unread is unread here too, even if this phone looked at it later (the
+  /// other client marked it so). A save still in flight is the one local
+  /// state that outranks the gateway. Without a flag, the watermark decides;
+  /// with neither, activity after the last look here counts as new.
   bool isUnread(Session s) {
+    final pending = pendingUnreadWrites[s.id];
+    if (pending != null) return pending;
     if (markedUnread.contains(s.id)) return true;
     final activity = s.lastActive > 0 ? s.lastActive : s.startedAt;
-    if (s.unreadKnown) {
-      if (!s.unread) return false;
-      final looked = chats[s.id];
-      return looked == null || activity > looked + _slackSeconds;
-    }
+    if (s.unreadKnown) return s.unread;
     final shared = s.lastReadAt;
     if (shared != null && shared.isFinite && shared >= 0) {
       final looked = chats[s.id];
@@ -102,7 +104,7 @@ class NgSeenChats {
   /// Remembers an explicit server read locally so it also wins if a later
   /// response omits the shared flag.
   void observeServerRead(Session s) {
-    if (!s.unreadKnown || s.unread || pendingUnreadWrites.contains(s.id)) {
+    if (!s.unreadKnown || s.unread || pendingUnreadWrites.containsKey(s.id)) {
       return;
     }
     final activity = s.lastActive > 0 ? s.lastActive : s.startedAt;
@@ -131,11 +133,7 @@ class NgSeenChats {
   void markUnread(String id) => markedUnread.add(id);
 
   void beginUnreadWrite(String id, {required bool unread}) {
-    if (unread) {
-      pendingUnreadWrites.add(id);
-    } else {
-      pendingUnreadWrites.remove(id);
-    }
+    pendingUnreadWrites[id] = unread;
   }
 
   void finishUnreadWrite(String id) {

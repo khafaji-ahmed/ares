@@ -229,6 +229,9 @@ class NgSessionsModel extends ChangeNotifier {
 
   final Map<String, int> _unreadWriteGenerations = {};
   final Map<String, Future<void>> _unreadWrites = {};
+  // Latest read-state save per chat that the gateway refused; sent again on
+  // the next refresh until it lands.
+  final Map<String, bool> _unsyncedReads = {};
   int _nextUnreadWriteGeneration = 0;
   bool _disposed = false;
 
@@ -257,6 +260,11 @@ class NgSessionsModel extends ChangeNotifier {
       if (_unreadWriteGenerations[id] == generation) {
         _unreadWriteGenerations.remove(id);
         localSeen.finishUnreadWrite(id);
+        if (succeeded) {
+          _unsyncedReads.remove(id);
+        } else {
+          _unsyncedReads[id] = unread;
+        }
         if (succeeded &&
             unread &&
             !_disposed &&
@@ -623,6 +631,11 @@ class NgSessionsModel extends ChangeNotifier {
         if (row != null && seen.chats.isUnread(row)) {
           markRead(current);
         }
+      }
+      // Saves the gateway refused go out again now that it answered a list.
+      for (final e in _unsyncedReads.entries.toList()) {
+        if (_unreadWrites.containsKey(e.key)) continue;
+        _writeSharedUnread(e.key, unread: e.value);
       }
     } catch (e) {
       if (generation != _generation) return;
