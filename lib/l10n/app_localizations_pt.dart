@@ -6779,6 +6779,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get ng_unread_finished => 'Concluído, resposta por ler';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => 'Em execução, atualizações por ler';
 
   @override

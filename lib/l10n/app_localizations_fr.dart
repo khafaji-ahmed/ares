@@ -6798,6 +6798,11 @@ class AppLocalizationsFr extends AppLocalizations {
   String get ng_unread_finished => 'Terminé, réponse non lue';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => 'En cours, mises à jour non lues';
 
   @override

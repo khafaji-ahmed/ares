@@ -6765,6 +6765,11 @@ class AppLocalizationsUk extends AppLocalizations {
   String get ng_unread_finished => 'Завершено, є непрочитана відповідь';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => 'Виконується, є непрочитані оновлення';
 
   @override

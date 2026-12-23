@@ -6441,6 +6441,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ng_unread_finished => '已完成，有未讀回覆';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => '執行中，有未讀更新';
 
   @override

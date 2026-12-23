@@ -113,7 +113,9 @@ class _FakeApi extends DashboardApiClient {
 
   @override
   Future<void> setSessionUnread(String sessionId, {required bool unread}) =>
-      Future.value();
+      unreadError == null ? Future.value() : Future.error(unreadError!);
+
+  Object? unreadError;
 }
 
 class _Harness {
@@ -251,6 +253,25 @@ Future<void> _closeMenu(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('A failed read-status save is shown, and cleared by a success', (
+    tester,
+  ) async {
+    final h = await _pump(tester);
+    h.api.unreadError = Exception('revision_conflict');
+    h.model.markRead('a');
+    await _settle(tester);
+    expect(
+      find.text('Read status not saved: revision_conflict'),
+      findsOneWidget,
+    );
+
+    h.api.unreadError = null;
+    h.model.markRead('a');
+    await _settle(tester);
+    expect(find.textContaining('Read status not saved'), findsNothing);
+    await h.dispose(tester);
+  });
+
   testWidgets('Copy session ID copies the selected row, not the open chat', (
     tester,
   ) async {

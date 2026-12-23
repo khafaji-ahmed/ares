@@ -3047,6 +3047,12 @@
     }
   },
   "ng_unread_finished": "Finished, unread reply",
+  "ng_read_status_not_saved": "Read status not saved: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "Running, unread updates",
   "ng_notifications": "Notifications",
   "ng_notifications_hint": "Replies and requests while Ares is in the background",

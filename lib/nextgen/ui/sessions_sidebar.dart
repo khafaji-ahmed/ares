@@ -250,7 +250,10 @@ class NgSessionsModel extends ChangeNotifier {
       try {
         await api.setSessionUnread(id, unread: unread);
         succeeded = true;
-      } catch (_) {}
+        readSyncError = null;
+      } catch (e) {
+        readSyncError = '$e'.replaceFirst('Exception: ', '');
+      }
       if (_unreadWriteGenerations[id] == generation) {
         _unreadWriteGenerations.remove(id);
         localSeen.finishUnreadWrite(id);
@@ -488,6 +491,9 @@ class NgSessionsModel extends ChangeNotifier {
   int _serverOffset = 0;
 
   String? error;
+
+  /// Why the last shared read-status save failed; null once one succeeds.
+  String? readSyncError;
   String query = '';
   SessionSort sort = SessionSort.recent;
   SessionGroup _group = SessionGroup.standard;
@@ -1412,6 +1418,14 @@ class NgSessionsSidebarState extends State<NgSessionsSidebar> {
                           !(widget.model.group == SessionGroup.project &&
                               widget.model.projectsOverview != null))
                         NgSectionLabel(ngL.ng_recent),
+                      if (widget.model.readSyncError case final reason?)
+                        Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Text(
+                            ngL.ng_read_status_not_saved(reason),
+                            style: NgType.bodySmall.copyWith(color: c.danger),
+                          ),
+                        ),
                       if (widget.model.error != null &&
                           (widget.model.query.isNotEmpty || all.isEmpty))
                         Padding(

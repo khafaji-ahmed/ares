@@ -6560,6 +6560,11 @@ class AppLocalizationsJa extends AppLocalizations {
   String get ng_unread_finished => '完了、未読の返信あり';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => '実行中、未読の更新あり';
 
   @override

@@ -6569,6 +6569,11 @@ class AppLocalizationsKo extends AppLocalizations {
   String get ng_unread_finished => '완료됨, 읽지 않은 답변';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Read status not saved: $reason';
+  }
+
+  @override
   String get ng_unread_updates => '실행 중, 읽지 않은 업데이트';
 
   @override
