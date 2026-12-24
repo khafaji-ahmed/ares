@@ -1,0 +1,70 @@
+From 8eb9157e34ec8ee6bcd48f1ec796a4aa16f168ae Mon Sep 17 00:00:00 2001
+From: khafaji-ahmed <cayde@duck.com>
+Date: Wed, 23 Dec 2026 19:21:33 -0500
+Subject: [PATCH 3/5] fix(read-state): clear the unread outline when a live row
+ update carries a newer read
+
+---
+ apps/desktop/src/store/session-unread.test.ts | 15 ++++++++++++++
+ apps/desktop/src/store/session-unread.ts      | 20 ++++++++++++++++++-
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/src/store/session-unread.test.ts b/apps/desktop/src/store/session-unread.test.ts
+index adec4a383b..21c371302c 100644
+--- a/apps/desktop/src/store/session-unread.test.ts
++++ b/apps/desktop/src/store/session-unread.test.ts
+@@ -404,3 +404,18 @@ describe('read on another device', () => {
+     expect($unreadFinishedSessionIds.get()).toContain('live')
+   })
+ })
++
++describe('read on another device, arriving as a live row update', () => {
++  beforeEach(resetAll)
++
++  it('drops the dot when a changed row carries a newer watermark, without a full list page', () => {
++    $sessions.set([session({ last_active: 100, last_read_at: null })])
++    markSessionUnreadFinished('live')
++    expect($unreadFinishedSessionIds.get()).toContain('live')
++
++    $sessions.set([session({ last_active: 100, last_read_at: 150, unread: false })])
++
++    expect($unreadFinishedSessionIds.get()).not.toContain('live')
++    expect(Object.values($unreadFinishedMarkers.get()).flat()).not.toContain('live')
++  })
++})
+diff --git a/apps/desktop/src/store/session-unread.ts b/apps/desktop/src/store/session-unread.ts
+index 2c3df97690..0a55e28f47 100644
+--- a/apps/desktop/src/store/session-unread.ts
++++ b/apps/desktop/src/store/session-unread.ts
+@@ -1164,9 +1164,27 @@ function rehydrateFromDiskOnce(): void {
+   }
+ }
+ 
++const readWatermarks = new Map<string, number>()
++
++/** Rows whose watermark moved since we last saw them: somebody just read that chat. Live change
++ *  updates patch rows in place without a list page, so this is the only signal they give. */
++function ackNewReads(rows: readonly SessionInfo[]): void {
++  const read = rows.filter(row => {
++    const key = `${profileKeyForRow(row)}\n${row.id}`
++    const before = readWatermarks.get(key)
++    const now = row.last_read_at ?? 0
++    readWatermarks.set(key, now)
++
++    return before !== undefined && now > before
++  })
++  ackSessionsReadElsewhere(read)
++}
++
+ function onListChange(): void {
+   rehydrateFromDiskOnce()
+-  ingestRows(rowsFor([$sessions.get(), $cronSessions.get(), $messagingSessions.get()]))
++  const rows = rowsFor([$sessions.get(), $cronSessions.get(), $messagingSessions.get()])
++  ingestRows(rows)
++  ackNewReads(rows)
+   recomputeUnread()
+ }
+ 
+-- 
+2.54.0 (Apple Git-157)
+

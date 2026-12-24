@@ -1,0 +1,270 @@
+From 669d94bbffdbf4336d06d278f3b5dc7ba96f5ad9 Mon Sep 17 00:00:00 2001
+From: khafaji-ahmed <cayde@duck.com>
+Date: Wed, 23 Dec 2026 15:29:28 -0500
+Subject: [PATCH 1/5] fix(read-state): sync the read watermark both ways
+
+Never-tracked chats (last_read_at NULL) were never stamped: clearUnreadOnOpen
+only wrote when the row already read unread, and NULL reads as read, so a
+chat opened on Desktop never got a watermark and its next reply never badged.
+
+- Desktop: opening a chat stamps a NULL watermark; a read tracked chat is
+  not re-stamped (no revision churn). Patches carry the watermark locally.
+- Desktop: a reply that lands while its chat is open advances the open
+  chat's watermark (keyed on last_active moving, so an explicit
+  mark-unread on the open chat is respected).
+- Backend: sessions created by Desktop (source 'local') are tracked from
+  birth; re-creating an existing row never moves its watermark.
+---
+ .../src/store/session-unread-remote.test.ts   | 55 ++++++++++++++++++-
+ .../src/store/session-unread-remote.ts        | 37 ++++++++++++-
+ apps/desktop/src/store/session.ts             |  6 +-
+ apps/desktop/src/types/hermes.ts              |  3 +
+ .../sqlite/conversation/_store/sessions.py    | 10 +++-
+ .../conversation/test_session_read_state.py   | 34 ++++++++++++
+ 6 files changed, 138 insertions(+), 7 deletions(-)
+
+diff --git a/apps/desktop/src/store/session-unread-remote.test.ts b/apps/desktop/src/store/session-unread-remote.test.ts
+index 3dc9aba92a..a59d3c9115 100644
+--- a/apps/desktop/src/store/session-unread-remote.test.ts
++++ b/apps/desktop/src/store/session-unread-remote.test.ts
+@@ -15,7 +15,7 @@ vi.mock('@/hermes', () => ({
+ }))
+ 
+ import { nextDeltaFenceTick } from '@/store/delta-refresh-watermarks'
+-import { $messagingSessions, $sessions } from '@/store/session'
++import { $messagingSessions, $selectedStoredSessionId, $sessions } from '@/store/session'
+ 
+ import { $unreadWriteGuard, clearUnreadOnOpen, confirmUnreadWrites, markSessionUnread } from './session-unread-remote'
+ 
+@@ -147,4 +147,55 @@ describe('confirmUnreadWrites', () => {
+ 
+     expect($unreadWriteGuard.get().has('a')).toBe(true)
+   })
+-})
+\ No newline at end of file
++})
++describe('read watermark sync', () => {
++  it('stamps a never-tracked chat (last_read_at NULL) on open', async () => {
++    $sessions.set([row('a', { profile: 'p', unread: false, last_read_at: null })])
++
++    await clearUnreadOnOpen('a')
++
++    expect(patch).toHaveBeenCalledWith('a', false, 'p')
++  })
++
++  it('does not re-stamp a chat whose watermark is already set and read', async () => {
++    $sessions.set([row('a', { unread: false, last_read_at: 1_700_000_000 })])
++
++    await clearUnreadOnOpen('a')
++
++    expect(patch).not.toHaveBeenCalled()
++  })
++
++  it('stamps once: the optimistic row carries the watermark so a second open is a no-op', async () => {
++    $sessions.set([row('a', { unread: false, last_read_at: null })])
++
++    await clearUnreadOnOpen('a')
++    await clearUnreadOnOpen('a')
++
++    expect(patch).toHaveBeenCalledTimes(1)
++    expect($sessions.get().find(s => s.id === 'a')?.last_read_at).not.toBeNull()
++  })
++})
++
++describe('reply arriving while the chat is open', () => {
++  it('advances the watermark when the open chat gets new activity', async () => {
++    $sessions.set([row('a', { unread: false, last_active: 100, last_read_at: 150 })])
++    $selectedStoredSessionId.set('a')
++    patch.mockClear()
++
++    $sessions.set([row('a', { unread: true, last_active: 200, last_read_at: 150 })])
++    await Promise.resolve()
++
++    expect(patch).toHaveBeenCalledWith('a', false, undefined)
++  })
++
++  it('leaves an explicit mark-unread on the open chat alone (no new activity)', async () => {
++    $sessions.set([row('a', { unread: false, last_active: 100, last_read_at: 150 })])
++    $selectedStoredSessionId.set('a')
++    patch.mockClear()
++
++    $sessions.set([row('a', { unread: true, last_active: 100, last_read_at: 0 })])
++    await Promise.resolve()
++
++    expect(patch).not.toHaveBeenCalled()
++  })
++})
+diff --git a/apps/desktop/src/store/session-unread-remote.ts b/apps/desktop/src/store/session-unread-remote.ts
+index 7ada2330e2..fb353060fb 100644
+--- a/apps/desktop/src/store/session-unread-remote.ts
++++ b/apps/desktop/src/store/session-unread-remote.ts
+@@ -52,10 +52,12 @@ function rowFor(storedId: string) {
+ }
+ 
+ function patchUnread(row: SessionInfo, unread: boolean, owner: string): void {
++  // The watermark moves with the flag: read stamps "now", unread zeroes it (the backend's own values).
++  const next = { unread, last_read_at: unread ? 0 : Date.now() / 1000 }
+   const patch = (rows: SessionInfo[]) => {
+     const index = rows.findIndex(r => r.id === row.id && ownerKey(r) === owner)
+ 
+-    return index < 0 || rows[index].unread === unread ? rows : rows.with(index, { ...rows[index], unread })
++    return index < 0 ? rows : rows.with(index, { ...rows[index], ...next })
+   }
+ 
+   setSessions(patch)
+@@ -128,12 +130,21 @@ export async function markSessionUnread(target: string | SessionInfo, unread: bo
+   }
+ }
+ 
+-/** Opening a session clears its persisted unread flag (auto-mark-read).
++/** Opening a session clears its persisted unread flag (auto-mark-read), and stamps the
++ *  watermark of a never-tracked chat (last_read_at NULL). A NULL row reads as read, so nothing else
++ *  would ever write its first watermark: without this stamp its next reply could never badge.
+  *  Best-effort: a failed PATCH is healed by the next honest refresh. */
+ export async function clearUnreadOnOpen(storedId: string): Promise<void> {
+   const row = rowFor(storedId)
+ 
+-  if (!row || !guardedUnread(row, $unreadWriteGuard.get().get(storedId))) {
++  if (!row) {
++    return
++  }
++
++  const unread = guardedUnread(row, $unreadWriteGuard.get().get(storedId))
++
++  // Only an explicit null (a live backend's never-tracked row) is stamped; undefined is an older backend.
++  if (!unread && row.last_read_at !== null) {
+     return
+   }
+ 
+@@ -144,6 +155,26 @@ export async function clearUnreadOnOpen(storedId: string): Promise<void> {
+   }
+ }
+ 
++// A reply that lands while its chat is open is read on arrival: the open chat's watermark advances
++// instead of badging it. Keyed on last_active moving, so an explicit mark-unread on the open chat
++// (no new activity) is left alone. Wired from session.ts (a module-eval listener here would run before
++// that module's atoms exist, through the import cycle).
++const lastSeenActive = new Map<string, number>()
++
++export function clearOpenChatOnReply(rows: readonly SessionInfo[], selected: string | null): void {
++  const row = selected ? rows.find(r => r.id === selected) : undefined
++  const seen = selected ? lastSeenActive.get(selected) : undefined
++
++  for (const r of rows) {
++    lastSeenActive.set(r.id, r.last_active ?? 0)
++  }
++
++  if (selected && row?.unread && seen !== undefined && (row.last_active ?? 0) > seen) {
++    void clearUnreadOnOpen(selected)
++  }
++}
++
++
+ /** Only a real page started after the save can confirm it. The local stores also
+  * publish optimistic edits, including clones made by a pin or rename. */
+ export function confirmUnreadWrites(rows: readonly SessionInfo[] | undefined, startedAt: number): void {
+diff --git a/apps/desktop/src/store/session.ts b/apps/desktop/src/store/session.ts
+index 867fcdd49e..a42b5456bf 100644
+--- a/apps/desktop/src/store/session.ts
++++ b/apps/desktop/src/store/session.ts
+@@ -29,7 +29,7 @@ import type { SessionInfo, UsageStats } from '@/types/hermes'
+ 
+ import { $removedSessionIds, isSessionRemovalPending, tombstoneRowIds } from './session-removal'
+ import type { SessionOwnerRoute, SessionOwnerScope } from './session-request-router'
+-import { clearUnreadOnOpen } from './session-unread-remote'
++import { clearOpenChatOnReply, clearUnreadOnOpen } from './session-unread-remote'
+ 
+ type Updater<T> = T | ((current: T) => T)
+ export type ComposerModelSource = '' | 'default' | 'manual'
+@@ -1168,6 +1168,10 @@ export const $sessionsLoading = atom(true)
+ export const $sessionsLoadError = atom(false)
+ export const $activeSessionId = atom<string | null>(null)
+ export const $selectedStoredSessionId = atom<string | null>(null)
++
++// Reply-while-open: the open chat's watermark advances on new activity (see clearOpenChatOnReply).
++$sessions.listen(rows => clearOpenChatOnReply(rows, $selectedStoredSessionId.get()))
++
+ export interface ActiveSessionStoredIdRotation {
+   nextStoredSessionId: string
+   previousStoredSessionId: string
+diff --git a/apps/desktop/src/types/hermes.ts b/apps/desktop/src/types/hermes.ts
+index 61ee1efe4a..db314a0340 100644
+--- a/apps/desktop/src/types/hermes.ts
++++ b/apps/desktop/src/types/hermes.ts
+@@ -755,6 +755,9 @@ export interface SessionInfo {
+    *  explicitly marked unread or a response arrived after it was last read.
+    *  Undefined against a backend predating the flag; treat as read. */
+   unread?: boolean
++  /** Raw read watermark (`sessions.last_read_at`, epoch seconds). null = never tracked (reads as read, and
++   *  nothing stamps it until Desktop opens the chat); 0 = marked unread. Undefined against older backends. */
++  last_read_at?: null | number
+   preview: null | string
+   source: null | string
+   started_at: number
+diff --git a/persistence/sqlite/conversation/_store/sessions.py b/persistence/sqlite/conversation/_store/sessions.py
+index 89a7fb8edd..2958fa3134 100644
+--- a/persistence/sqlite/conversation/_store/sessions.py
++++ b/persistence/sqlite/conversation/_store/sessions.py
+@@ -458,8 +458,16 @@ def _insert_session_row(
+ 
+ 
+ def create_session(holder: StoreHolder, session_id: str, source: str, **kwargs) -> str:
+-    """Create (upsert) a session record. Returns the session_id."""
++    """Create (upsert) a session record. Returns the session_id.
++
++    A Desktop-created chat (``source='local'``) is tracked from birth: its watermark is stamped now, so
++    its first reply badges it. Only a NULL watermark is written, so a re-create never moves one."""
+     _insert_session_row(holder, session_id, source, **kwargs)
++    if source == "local":
++        holder._write_sql(
++            "UPDATE sessions SET last_read_at = ? WHERE id = ? AND last_read_at IS NULL",
++            (time.time(), session_id),
++        )
+     return session_id
+ 
+ 
+diff --git a/tests/persistence_sqlite/conversation/test_session_read_state.py b/tests/persistence_sqlite/conversation/test_session_read_state.py
+index 8cc0afc49a..24b312bc97 100644
+--- a/tests/persistence_sqlite/conversation/test_session_read_state.py
++++ b/tests/persistence_sqlite/conversation/test_session_read_state.py
+@@ -99,3 +99,37 @@ def test_marking_root_unread_marks_projected_conversation(db):
+     rows = list_sessions_rich(db, order_by_last_active=True)
+     assert [s["id"] for s in rows] == ["tip"]
+     assert rows[0]["unread"] is True
++
++
++def test_desktop_created_session_is_tracked_from_birth(db):
++    """A chat Desktop creates (source 'local') gets a watermark at creation, so its first reply badges it."""
++    create_session(db, session_id="s1", source="local")
++
++    assert _last_read(db, "s1") is not None
++    assert _row(db, "s1")["unread"] is False
++
++    time.sleep(0.01)  # health: allow HX013 -- the reply's timestamp must postdate the creation watermark
++    append_message(db, session_id="s1", role="assistant", content="reply")
++    assert _row(db, "s1")["unread"] is True
++
++
++def test_recreating_a_tracked_local_session_keeps_its_watermark(db):
++    create_session(db, session_id="s1", source="local")
++    before = _last_read(db, "s1")
++
++    create_session(db, session_id="s1", source="local")
++
++    assert _last_read(db, "s1") == before
++
++
++def test_listing_row_exposes_the_raw_watermark(db):
++    """Desktop tells a never-tracked chat (null) from a tracked read one by the raw watermark on the row."""
++    from persistence.sqlite.conversation.sessions import _list_entry
++
++    create_session(db, session_id="s1", source="cli")
++    never = _list_entry(db, _row(db, "s1")).as_list_row()
++    assert "last_read_at" in never and never["last_read_at"] is None
++
++    set_session_read(db, "s1")
++    tracked = _list_entry(db, _row(db, "s1")).as_list_row()
++    assert tracked["last_read_at"] is not None
+-- 
+2.54.0 (Apple Git-157)
+
