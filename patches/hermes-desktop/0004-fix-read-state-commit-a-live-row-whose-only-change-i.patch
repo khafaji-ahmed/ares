@@ -1,0 +1,56 @@
+From 45a5261ade5ab6e5b1097b25fb7dd124a317a963 Mon Sep 17 00:00:00 2001
+From: khafaji-ahmed <cayde@duck.com>
+Date: Wed, 23 Dec 2026 19:56:23 -0500
+Subject: [PATCH 4/5] fix(read-state): commit a live row whose only change is
+ the read watermark
+
+---
+ .../src/store/session-delta-patch.test.ts       | 17 +++++++++++++++++
+ apps/desktop/src/store/session-delta-patch.ts   |  6 +++++-
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/src/store/session-delta-patch.test.ts b/apps/desktop/src/store/session-delta-patch.test.ts
+index f2634b02a6..47fedda68a 100644
+--- a/apps/desktop/src/store/session-delta-patch.test.ts
++++ b/apps/desktop/src/store/session-delta-patch.test.ts
+@@ -1935,3 +1935,20 @@ describe('applySessionsChangeDelta (HADESK-357)', () => {
+     expect(project?.previewSessions?.map(r => r.id)).toEqual(['s-proj-top', 's-proj-idle'])
+   })
+ })
++
++describe('read watermark in a delta', () => {
++  beforeEach(() => {
++    getSessionMock.mockReset()
++    setSessions([])
++    $removedSessionIds.set(new Set())
++  })
++
++  it('commits a row whose only change is last_read_at (a read on another device)', async () => {
++    setSessions([makeSession({ id: 'r1', last_read_at: null, unread: false })])
++    getSessionMock.mockResolvedValue(makeSession({ id: 'r1', last_read_at: 2000, unread: false }))
++
++    await applySessionsChangeDelta([{ connectionId: null, deletedIds: new Set(), fullRefresh: false, profile: 'default', sessionIds: new Set(['r1']), treeChanged: false }], null)
++
++    expect($sessions.get()[0].last_read_at).toBe(2000)
++  })
++})
+diff --git a/apps/desktop/src/store/session-delta-patch.ts b/apps/desktop/src/store/session-delta-patch.ts
+index 8260d4c8aa..c33523a610 100644
+--- a/apps/desktop/src/store/session-delta-patch.ts
++++ b/apps/desktop/src/store/session-delta-patch.ts
+@@ -207,7 +207,11 @@ function samePatchedSlice(prev: SessionInfo[], next: SessionInfo[]): boolean {
+     const a = prev[idx]
+     const b = next[idx]
+ 
+-    if (Boolean(a.unread) !== Boolean(b.unread) || Boolean(a.is_active) !== Boolean(b.is_active)) {
++    if (
++      Boolean(a.unread) !== Boolean(b.unread) ||
++      Boolean(a.is_active) !== Boolean(b.is_active) ||
++      a.last_read_at !== b.last_read_at
++    ) {
+       return false
+     }
+   }
+-- 
+2.54.0 (Apple Git-157)
+

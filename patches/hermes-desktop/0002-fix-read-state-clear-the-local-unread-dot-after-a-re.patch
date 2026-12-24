@@ -1,0 +1,112 @@
+From 67aa00f6b2e1bdda7450672fc3b220849560d727 Mon Sep 17 00:00:00 2001
+From: khafaji-ahmed <cayde@duck.com>
+Date: Wed, 23 Dec 2026 19:13:37 -0500
+Subject: [PATCH 2/5] fix(read-state): clear the local unread dot after a read
+ on another device
+
+---
+ .../hooks/session-list-refresh-coverage.ts    |  2 ++
+ apps/desktop/src/store/session-unread.test.ts | 29 +++++++++++++++++++
+ apps/desktop/src/store/session-unread.ts      | 15 +++++++++-
+ 3 files changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/apps/desktop/src/app/session/hooks/session-list-refresh-coverage.ts b/apps/desktop/src/app/session/hooks/session-list-refresh-coverage.ts
+index 4af803be88..981167cf42 100644
+--- a/apps/desktop/src/app/session/hooks/session-list-refresh-coverage.ts
++++ b/apps/desktop/src/app/session/hooks/session-list-refresh-coverage.ts
+@@ -18,6 +18,7 @@ import {
+   type SessionTombstoneGenerationSnapshot,
+   tombstoneRowIds
+ } from '@/store/session-removal'
++import { ackSessionsReadElsewhere } from '@/store/session-unread'
+ import { confirmUnreadWrites } from '@/store/session-unread-remote'
+ 
+ interface ScopedProfileScanError {
+@@ -290,6 +291,7 @@ export function recordListSliceRefreshCommit(
+   params: ListSliceRefreshCommitParams
+ ): void {
+   confirmUnreadWrites(params.fetchedRows, params.startedAt)
++  ackSessionsReadElsewhere(params.fetchedRows)
+   const isAll = params.sessionProfile === 'all' || params.sessionProfile === ALL_PROFILES
+   const excludedProfiles = failedProfileNames(params.errors)
+   // On a primary `profile: 'all'` scan error, per-profile remote overrides can still
+diff --git a/apps/desktop/src/store/session-unread.test.ts b/apps/desktop/src/store/session-unread.test.ts
+index 4d07e4f493..adec4a383b 100644
+--- a/apps/desktop/src/store/session-unread.test.ts
++++ b/apps/desktop/src/store/session-unread.test.ts
+@@ -22,6 +22,7 @@ import {
+   $sessionSeenCounts,
+   $unreadFinishedMarkers,
+   ackAllSessionsRead,
++  ackSessionsReadElsewhere,
+   ackStoredSessionId,
+   forgetSessionUnread,
+   markSessionUnreadFinished
+@@ -375,3 +376,31 @@ describe('persisted unread (session-unread)', () => {
+     expect(markers.at(-1)).toBe('s200')
+   })
+ })
++
++describe('read on another device', () => {
++  beforeEach(resetAll)
++
++  const finished = (over: Partial<SessionInfo>) => {
++    $sessions.set([session(over)])
++    markSessionUnreadFinished('live')
++    expect($unreadFinishedSessionIds.get()).toContain('live')
++  }
++
++  it('drops the local dot once the server says the latest activity was read', () => {
++    finished({ last_active: 100, last_read_at: 50, unread: true })
++
++    ackSessionsReadElsewhere([session({ last_active: 100, last_read_at: 150, unread: false })])
++
++    expect($unreadFinishedSessionIds.get()).not.toContain('live')
++    expect(Object.values($unreadFinishedMarkers.get()).flat()).not.toContain('live')
++  })
++
++  it('keeps the dot when the read predates the activity or was never tracked', () => {
++    finished({ last_active: 100 })
++
++    ackSessionsReadElsewhere([session({ last_active: 200, last_read_at: 150, unread: false })])
++    ackSessionsReadElsewhere([session({ last_active: 200, last_read_at: null, unread: false })])
++
++    expect($unreadFinishedSessionIds.get()).toContain('live')
++  })
++})
+diff --git a/apps/desktop/src/store/session-unread.ts b/apps/desktop/src/store/session-unread.ts
+index 16ce7ff5ca..2c3df97690 100644
+--- a/apps/desktop/src/store/session-unread.ts
++++ b/apps/desktop/src/store/session-unread.ts
+@@ -23,7 +23,8 @@ import {
+   getSessionOwnerHint,
+   getSessionOwnerHints,
+   sessionMatchesStoredId,
+-  sessionPinId
++  sessionPinId,
++  markSessionRead
+ } from './session'
+ import { $focusedSessionIsTile, $focusedStoredSessionId } from './session-focus'
+ import type { SessionOwnerScope } from './session-request-router'
+@@ -750,6 +751,18 @@ function ackSessionRow(row: SessionInfo): void {
+   }
+ }
+ 
++/** Retire the local "finished, unread" dot for rows the server says were read since their last
++ *  activity (on the phone or another device). Local markers never see that read on their own.
++ *  Feed it server pages only: a cached row can predate the turn that set the marker. */
++export function ackSessionsReadElsewhere(rows: readonly SessionInfo[] | undefined): void {
++  for (const row of rows ?? []) {
++    if (row.unread === false && row.last_read_at && row.last_read_at >= (row.last_active ?? 0)) {
++      markSessionRead(row.id)
++      ackSessionRow(row)
++    }
++  }
++}
++
+ /** Clear persisted unread for a stored id even when its row isn't loaded —
+  *  the marker alone can be retired; the watermark needs the row's count. With
+  *  no row there is no profile to read, so we retire it from `profileHint`'s
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,112 @@
+From 0584a1da379ec7c07c6b32884c3722efb1ca9bc4 Mon Sep 17 00:00:00 2001
+From: khafaji-ahmed <cayde@duck.com>
+Date: Wed, 23 Dec 2026 20:11:46 -0500
+Subject: [PATCH 5/5] fix(read-state): publish a finished chat with no
+ watermark as unread
+
+---
+ apps/desktop/src/store/session-unread.test.ts | 33 +++++++++++++++++--
+ apps/desktop/src/store/session-unread.ts      | 14 ++++++++
+ 2 files changed, 45 insertions(+), 2 deletions(-)
+
+diff --git a/apps/desktop/src/store/session-unread.test.ts b/apps/desktop/src/store/session-unread.test.ts
+index 21c371302c..4b3060a648 100644
+--- a/apps/desktop/src/store/session-unread.test.ts
++++ b/apps/desktop/src/store/session-unread.test.ts
+@@ -1,4 +1,4 @@
+-import { beforeEach, describe, expect, it } from 'vitest'
++import { beforeEach, describe, expect, it, vi } from 'vitest'
+ 
+ import type { SessionInfo } from '@/types/hermes'
+ 
+@@ -28,6 +28,13 @@ import {
+   markSessionUnreadFinished
+ } from './session-unread'
+ 
++const setUnreadRemote = vi.fn((..._: unknown[]) => Promise.resolve({ ok: true }))
++
++vi.mock('@/hermes', async importOriginal => ({
++  ...(await importOriginal<Record<string, unknown>>()),
++  setSessionUnreadRemote: (...args: unknown[]) => setUnreadRemote(...args)
++}))
++
+ const session = (over: Partial<SessionInfo>): SessionInfo => makeSessionInfo({ id: 'live', ...over })
+ 
+ function resetAll() {
+@@ -409,7 +416,7 @@ describe('read on another device, arriving as a live row update', () => {
+   beforeEach(resetAll)
+ 
+   it('drops the dot when a changed row carries a newer watermark, without a full list page', () => {
+-    $sessions.set([session({ last_active: 100, last_read_at: null })])
++    $sessions.set([session({ last_active: 100, last_read_at: 50 })])
+     markSessionUnreadFinished('live')
+     expect($unreadFinishedSessionIds.get()).toContain('live')
+ 
+@@ -419,3 +426,25 @@ describe('read on another device, arriving as a live row update', () => {
+     expect(Object.values($unreadFinishedMarkers.get()).flat()).not.toContain('live')
+   })
+ })
++
++describe('a finished chat that was never tracked', () => {
++  beforeEach(() => {
++    resetAll()
++    setUnreadRemote.mockClear()
++  })
++
++  it('is published as unread so other devices see it', () => {
++    $sessions.set([session({ last_read_at: null })])
++    markSessionUnreadFinished('live')
++
++    expect(setUnreadRemote).toHaveBeenCalledTimes(1)
++    expect(setUnreadRemote.mock.calls[0].slice(0, 2)).toEqual(['live', true])
++  })
++
++  it('leaves tracked chats to the server watermark', () => {
++    $sessions.set([session({ last_read_at: 50 })])
++    markSessionUnreadFinished('live')
++
++    expect(setUnreadRemote).not.toHaveBeenCalled()
++  })
++})
+diff --git a/apps/desktop/src/store/session-unread.ts b/apps/desktop/src/store/session-unread.ts
+index 0a55e28f47..cfb6d7696b 100644
+--- a/apps/desktop/src/store/session-unread.ts
++++ b/apps/desktop/src/store/session-unread.ts
+@@ -30,6 +30,7 @@ import { $focusedSessionIsTile, $focusedStoredSessionId } from './session-focus'
+ import type { SessionOwnerScope } from './session-request-router'
+ // Cycle (session-states imports this module): read these only inside functions.
+ import { $focusedSessionState, $sessionTiles } from './session-states'
++import { markSessionUnread } from './session-unread-remote'
+ import { pageHonorsLatestOrder } from './transcript-tail'
+ import { isBrowserWindow, isSecondaryWindow } from './windows'
+ 
+@@ -1180,6 +1181,18 @@ function ackNewReads(rows: readonly SessionInfo[]): void {
+   ackSessionsReadElsewhere(read)
+ }
+ 
++/** A chat that finished unfocused but has no watermark (NULL) reads as read on every other device,
++ *  because the server never badges an untracked row. Publish it as unread. */
++function publishUntrackedUnread(): void {
++  const finished = new Set($unreadFinishedSessionIds.get())
++
++  for (const row of rowsFor([$sessions.get(), $messagingSessions.get()])) {
++    if (row.last_read_at === null && finished.has(row.id)) {
++      void markSessionUnread(row, true)
++    }
++  }
++}
++
+ function onListChange(): void {
+   rehydrateFromDiskOnce()
+   const rows = rowsFor([$sessions.get(), $cronSessions.get(), $messagingSessions.get()])
+@@ -1197,6 +1210,7 @@ function onListChange(): void {
+ // whole-record writes — same isolation rule as the persisted session tiles.
+ if (!isSecondaryWindow() && !isBrowserWindow()) {
+   $markAllReadVersion.listen(ackOwnerMarkers)
++  $unreadFinishedSessionIds.listen(publishUntrackedUnread)
+   $sessions.listen(onListChange)
+   $cronSessions.listen(onListChange)
+   $messagingSessions.listen(onListChange)
+-- 
+2.54.0 (Apple Git-157)
+
