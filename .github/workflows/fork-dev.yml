@@ -1,0 +1,58 @@
+name: Fork dev checks
+
+# Fork-only. main is covered by upstream's pr-quality.yml and native-server.yml.
+on:
+  pull_request:
+    branches: [dev]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Dev analyze and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Secret scan of the new commits
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "$GITLEAKS_SHA256  gitleaks.tar.gz" | sha256sum --check
+          tar xzf gitleaks.tar.gz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --log-opts="$BASE..HEAD" .
+
+      - name: Test scratch directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/ares-ci"
+          echo "TMPDIR=$RUNNER_TEMP/ares-ci" >> "$GITHUB_ENV"
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: '3.50.3' # keep equal to pr-quality.yml
+          channel: stable
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub --fatal-infos
+      - run: flutter test --no-pub -j2 --exclude-tags perf
+      - run: flutter test --no-pub -j1 test/delivered_files_perf_test.dart test/transcript_redaction_gateway_test.dart
+      - run: flutter test --no-pub --dart-define=ARES_PLAY_BUILD=true test_play/play_distribution_test.dart
+      - run: flutter test --no-pub --dart-define=ARES_PARKED_AUTOMOTIVE=true test_automotive
