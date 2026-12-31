@@ -1,0 +1,56 @@
+name: Fork release
+
+# Publishes notes and source only. Nothing is built or signed here.
+# The tag is fork-vX.Y.Z-N because v* belongs to upstream's release.yml.
+on:
+  push:
+    tags: ['fork-v*']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish fork release
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Tag matches the app version and is on main
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/^version:[[:space:]]*([^+[:space:]]+)\+.*/\1/p' pubspec.yaml)
+          if ! [[ "$GITHUB_REF_NAME" =~ ^fork-v${version//./\\.}-[0-9]+$ ]]; then
+            echo "Tag $GITHUB_REF_NAME does not match fork-v$version-N"; exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag $GITHUB_REF_NAME is not on main"; exit 1
+          fi
+
+      - name: Require green checks on this commit
+        run: |
+          set -euo pipefail
+          for wf in pr-quality.yml native-server.yml; do
+            state=none
+            for attempt in $(seq 1 "${ATTEMPTS:-32}"); do
+              state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?head_sha=$GITHUB_SHA&event=push&branch=main" \
+                --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"') || state=api-error
+              [[ "$state" == completed* ]] && break
+              sleep "${POLL_SECONDS:-15}"
+            done
+            if [[ "$state" != "completed success" ]]; then
+              echo "$wf on $GITHUB_SHA is '$state'. Re-run this job once it has passed on main."; exit 1
+            fi
+          done
+
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

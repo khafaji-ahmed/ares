@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "읽지 않음으로 표시",
   "ng_chats_unread": "{count, plural, =1{채팅, 읽지 않은 대화 1개} other{채팅, 읽지 않은 대화 {count}개}}",
   "ng_unread_finished": "완료됨, 읽지 않은 답변",
+  "ng_read_status_not_saved": "읽음 상태가 저장되지 않음: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "실행 중, 읽지 않은 업데이트",
   "ng_notifications": "알림",
   "ng_notifications_hint": "Ares가 백그라운드에 있을 때 응답과 요청을 알려줍니다",

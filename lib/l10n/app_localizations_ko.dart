@@ -6570,7 +6570,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String ng_read_status_not_saved(String reason) {
-    return 'Read status not saved: $reason';
+    return '읽음 상태가 저장되지 않음: $reason';
   }
 
   @override

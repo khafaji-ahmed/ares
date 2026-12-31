@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "Marcar como não lida",
   "ng_chats_unread": "{count, plural, =1{Conversas, 1 não lida} other{Conversas, {count} não lidas}}",
   "ng_unread_finished": "Concluído, resposta por ler",
+  "ng_read_status_not_saved": "Estado de leitura não guardado: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "Em execução, atualizações por ler",
   "ng_notifications": "Notificações",
   "ng_notifications_hint": "Respostas e pedidos enquanto o Ares está em segundo plano",

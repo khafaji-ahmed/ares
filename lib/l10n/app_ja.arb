@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "未読にする",
   "ng_chats_unread": "{count, plural, other{未読のチャット: {count}件}}",
   "ng_unread_finished": "完了、未読の返信あり",
+  "ng_read_status_not_saved": "既読状態を保存できませんでした: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "実行中、未読の更新あり",
   "ng_notifications": "通知",
   "ng_notifications_hint": "Aresがバックグラウンドにある間の返信とリクエスト",

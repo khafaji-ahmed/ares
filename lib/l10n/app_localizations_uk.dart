@@ -6766,7 +6766,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String ng_read_status_not_saved(String reason) {
-    return 'Read status not saved: $reason';
+    return 'Статус прочитання не збережено: $reason';
   }
 
   @override
