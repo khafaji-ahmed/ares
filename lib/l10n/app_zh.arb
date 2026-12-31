@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "標記為未讀",
   "ng_chats_unread": "{count, plural, =1{聊天，1 則未讀} other{聊天，{count} 則未讀}}",
   "ng_unread_finished": "已完成，有未讀回覆",
+  "ng_read_status_not_saved": "已读状态未保存：{reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "執行中，有未讀更新",
   "ng_notifications": "通知",
   "ng_notifications_hint": "Ares 在背景執行時收到回覆和請求通知",

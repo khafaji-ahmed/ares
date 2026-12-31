@@ -6780,7 +6780,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String ng_read_status_not_saved(String reason) {
-    return 'Read status not saved: $reason';
+    return 'Estado de leitura não guardado: $reason';
   }
 
   @override
@@ -30538,6 +30538,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get ng_unread_finished => 'Concluído, resposta não lida';
+
+  @override
+  String ng_read_status_not_saved(String reason) {
+    return 'Status de leitura não salvo: $reason';
+  }
 
   @override
   String get ng_unread_updates => 'Em execução, atualizações não lidas';

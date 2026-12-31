@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "Отметить как непрочитанное",
   "ng_chats_unread": "{count, plural, =1{Чаты, 1 непрочитанный} other{Чаты, {count} непрочитанных}}",
   "ng_unread_finished": "Завершено, непрочитанный ответ",
+  "ng_read_status_not_saved": "Статус прочтения не сохранён: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "Выполняется, есть непрочитанные обновления",
   "ng_notifications": "Уведомления",
   "ng_notifications_hint": "Ответы и запросы, пока Ares работает в фоновом режиме",

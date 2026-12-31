@@ -1941,6 +1941,12 @@
   "ng_mark_as_unread": "Marcar como no leído",
   "ng_chats_unread": "{count, plural, =1{Chats, 1 sin leer} other{Chats, {count} sin leer}}",
   "ng_unread_finished": "Finalizado, respuesta sin leer",
+  "ng_read_status_not_saved": "No se ha guardado el estado de lectura: {reason}",
+  "@ng_read_status_not_saved": {
+    "placeholders": {
+      "reason": {"type": "String"}
+    }
+  },
   "ng_unread_updates": "En curso, actualizaciones sin leer",
   "ng_notifications": "Notificaciones",
   "ng_notifications_hint": "Respuestas y solicitudes mientras Ares está en segundo plano",

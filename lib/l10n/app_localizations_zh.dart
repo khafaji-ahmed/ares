@@ -6442,7 +6442,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ng_read_status_not_saved(String reason) {
-    return 'Read status not saved: $reason';
+    return '已读状态未保存：$reason';
   }
 
   @override
@@ -28704,6 +28704,11 @@ class AppLocalizationsZhHans extends AppLocalizationsZh {
   String get ng_unread_finished => '已完成，回复未读';
 
   @override
+  String ng_read_status_not_saved(String reason) {
+    return '已读状态未保存：$reason';
+  }
+
+  @override
   String get ng_unread_updates => '正在运行，有未读更新';
 
   @override
@@ -50962,6 +50967,11 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get ng_unread_finished => '已完成，回覆未讀';
+
+  @override
+  String ng_read_status_not_saved(String reason) {
+    return '已讀狀態未儲存：$reason';
+  }
 
   @override
   String get ng_unread_updates => '正在執行，有未讀更新';

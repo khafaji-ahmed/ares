@@ -6784,7 +6784,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String ng_read_status_not_saved(String reason) {
-    return 'Read status not saved: $reason';
+    return 'Lesestatus nicht gespeichert: $reason';
   }
 
   @override
